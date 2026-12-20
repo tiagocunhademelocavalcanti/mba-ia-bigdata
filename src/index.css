@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-navy-950: #070d19;
+  --color-navy-900: #0b1426;
+  --color-navy-800: #111f38;
+  --color-navy-700: #1a2d4f;
+  --color-gold-300: #f0d788;
+  --color-gold-400: #dfc062;
+  --color-gold-500: #c9a227;
+  --color-gold-600: #a68218;
+  --color-ivory-50: #faf8f4;
+  --color-ivory-100: #f3efe6;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-ivory-50);
+    color: #0f172a;
+  }
+
+  .dark body {
+    background-color: var(--color-navy-950);
+    color: #f1f5f9;
+  }
+
+  h1, h2, .font-editorial {
+    font-family: var(--font-serif);
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(201, 162, 39, 0.22);
+}
+
+/* Dedicated print layout for the Academic Certificate */
+@media print {
+  @page {
+    size: landscape A4;
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0b1426 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-certificate {
+    box-shadow: none !important;
+    border-width: 2px !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    page-break-inside: avoid;
+  }
+}
