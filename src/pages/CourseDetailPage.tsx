@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   BookOpen,
   Briefcase,
   Check,
@@ -16,18 +17,23 @@ import {
   GraduationCap,
   HelpCircle,
   Lightbulb,
+  Loader2,
   MessageSquare,
   NotebookPen,
+  RefreshCw,
   Send,
   Sparkles,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { COURSE_MAP, COURSES } from '../data/courses';
 import { MODULE_MAP } from '../data/modules';
 import { PROFESSOR_MAP } from '../data/professors';
 import { useMba } from '../context/MbaContext';
 import { ProfessorAvatar } from '../components/ProfessorAvatar';
-import { askProfessor } from '../services/professorAi';
-import { ChatMessage } from '../types/mba';
+import { RichTextRenderer } from '../components/RichTextRenderer';
+import { askProfessor, generateLessonExpansion } from '../services/professorAi';
+import { ChatMessage, LessonExpansionMode } from '../types/mba';
 
 type TabId = 'aulas' | 'ementa' | 'quiz' | 'notas' | 'tutor';
 
@@ -44,6 +50,8 @@ export const CourseDetailPage: React.FC = () => {
     getCourseCompletion,
     saveQuizResult,
     saveNote,
+    saveLessonExpansion,
+    getLessonExpansion,
     markVisitedCourse,
   } = useMba();
 
@@ -51,6 +59,11 @@ export const CourseDetailPage: React.FC = () => {
   const [activeLessonIndex, setActiveLessonIndex] = useState(0);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  // On-demand AI Masterclass / Beginner / Exercise state
+  const [activeExpansionMode, setActiveExpansionMode] = useState<LessonExpansionMode | null>(null);
+  const [expansionLoading, setExpansionLoading] = useState(false);
+  const [expansionError, setExpansionError] = useState<string | null>(null);
 
   // Quiz local state
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -78,6 +91,8 @@ export const CourseDetailPage: React.FC = () => {
     }
     setAnswers({});
     setQuizSubmitted(false);
+    setActiveExpansionMode(null);
+    setExpansionError(null);
     const prof = PROFESSOR_MAP[course.professorId];
     setMessages([
       {
@@ -124,6 +139,58 @@ export const CourseDetailPage: React.FC = () => {
       // ignore clipboard errors
     }
   };
+
+  const handleOpenExpansion = async (mode: LessonExpansionMode, forceRegenerate = false) => {
+    setActiveExpansionMode(mode);
+    setExpansionError(null);
+    const cached = getLessonExpansion(course.id, activeLesson.id, mode);
+    if (cached && !forceRegenerate) return;
+
+    setExpansionLoading(true);
+    const res = await generateLessonExpansion({
+      professor: prof,
+      course,
+      lesson: activeLesson,
+      mode,
+      apiKey: settings.geminiApiKey,
+    });
+    if (res.ok) {
+      saveLessonExpansion(course.id, activeLesson.id, mode, res.content);
+    } else {
+      setExpansionError(res.content);
+    }
+    setExpansionLoading(false);
+  };
+
+  const activeExpansionContent = activeExpansionMode
+    ? getLessonExpansion(course.id, activeLesson.id, activeExpansionMode)
+    : undefined;
+
+  const EXPANSION_MODES: {
+    id: LessonExpansionMode;
+    label: string;
+    subtitle: string;
+    icon: typeof BookMarked;
+  }[] = [
+    {
+      id: 'masterclass',
+      label: 'Aprofundar Aula (Masterclass)',
+      subtitle: 'Aula completa (~25 min) com exemplos e armadilhas',
+      icon: BookMarked,
+    },
+    {
+      id: 'iniciante',
+      label: 'Explicar do Zero (Didático)',
+      subtitle: 'Analogias simples + glossário de todos os termos',
+      icon: GraduationCap,
+    },
+    {
+      id: 'exercicio',
+      label: 'Exercício Prático Guiado',
+      subtitle: 'Desafio real + dicas progressivas + gabarito',
+      icon: Wrench,
+    },
+  ];
 
   const handleSubmitQuiz = () => {
     const score = course.quiz.reduce(
@@ -298,7 +365,11 @@ export const CourseDetailPage: React.FC = () => {
                 <button
                   key={lesson.id}
                   type="button"
-                  onClick={() => setActiveLessonIndex(idx)}
+                  onClick={() => {
+                    setActiveLessonIndex(idx);
+                    setActiveExpansionMode(null);
+                    setExpansionError(null);
+                  }}
                   className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition ${
                     selected
                       ? 'border-amber-500 bg-amber-500/10 dark:bg-amber-500/10 shadow-xs'
@@ -465,12 +536,126 @@ export const CourseDetailPage: React.FC = () => {
               </div>
             </div>
 
+            {/* AI Masterclass / Beginner / Guided Exercise Studio */}
+            <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/10 via-transparent to-sky-500/5 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Aprofundamento Sob Demanda com {prof.name}
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    Expanda esta aula no nível que você precisa — o conteúdo gerado fica salvo
+                    automaticamente no seu navegador.
+                  </p>
+                </div>
+                {!settings.geminiApiKey && (
+                  <Link
+                    to="/certificado"
+                    className="text-xs font-semibold text-amber-700 dark:text-amber-400 underline shrink-0"
+                  >
+                    Conectar Gemini API →
+                  </Link>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {EXPANSION_MODES.map(({ id, label, subtitle, icon: Icon }) => {
+                  const hasCached = Boolean(getLessonExpansion(course.id, activeLesson.id, id));
+                  const isActiveMode = activeExpansionMode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={expansionLoading}
+                      onClick={() => handleOpenExpansion(id)}
+                      className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition ${
+                        isActiveMode
+                          ? 'border-amber-500 bg-amber-500/15 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-700/80 bg-white/80 dark:bg-navy-900/90 hover:border-amber-500/50'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <Icon className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                        {hasCached && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            <Check className="h-2.5 w-2.5" />
+                            Salvo
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 text-xs font-bold text-slate-900 dark:text-white">
+                        {label}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                        {subtitle}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeExpansionMode && (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-navy-950/90 p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      <Sparkles className="h-4 w-4" />
+                      {EXPANSION_MODES.find((m) => m.id === activeExpansionMode)?.label} · Aula{' '}
+                      {activeLesson.number}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {activeExpansionContent && !expansionLoading && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenExpansion(activeExpansionMode, true)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-amber-500/50 transition"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          Gerar nova versão
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveExpansionMode(null);
+                          setExpansionError(null);
+                        }}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-navy-800 hover:text-slate-600 dark:hover:text-slate-200"
+                        aria-label="Fechar painel"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {expansionLoading ? (
+                    <div className="flex items-center gap-3 py-8 justify-center text-sm text-slate-500 dark:text-slate-400">
+                      <Loader2 className="h-5 w-5 animate-spin text-amber-500" />
+                      <span>
+                        {prof.name} está preparando seu material completo para esta aula...
+                      </span>
+                    </div>
+                  ) : expansionError ? (
+                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-700 dark:text-rose-300">
+                      <RichTextRenderer content={expansionError} />
+                    </div>
+                  ) : activeExpansionContent ? (
+                    <RichTextRenderer content={activeExpansionContent} />
+                  ) : null}
+                </div>
+              )}
+            </div>
+
             {/* Prev / Next lesson footer */}
             <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
                 disabled={activeLessonIndex === 0}
-                onClick={() => setActiveLessonIndex((i) => Math.max(0, i - 1))}
+                onClick={() => {
+                  setActiveLessonIndex((i) => Math.max(0, i - 1));
+                  setActiveExpansionMode(null);
+                  setExpansionError(null);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold disabled:opacity-40 hover:border-amber-500/50 transition"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -480,7 +665,11 @@ export const CourseDetailPage: React.FC = () => {
               {activeLessonIndex < course.lessons.length - 1 ? (
                 <button
                   type="button"
-                  onClick={() => setActiveLessonIndex((i) => i + 1)}
+                  onClick={() => {
+                    setActiveLessonIndex((i) => i + 1);
+                    setActiveExpansionMode(null);
+                    setExpansionError(null);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-navy-900 dark:bg-amber-500 px-4 py-2 text-xs font-semibold text-white dark:text-navy-950 hover:opacity-90 transition"
                 >
                   Próxima Aula

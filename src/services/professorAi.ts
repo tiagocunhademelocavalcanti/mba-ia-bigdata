@@ -1,4 +1,4 @@
-import { Course, Lesson, Professor } from '../types/mba';
+import { Course, Lesson, LessonExpansionMode, Professor } from '../types/mba';
 
 interface AskProfessorParams {
   professor: Professor;
@@ -159,4 +159,125 @@ export async function askProfessor({
     text: `Excelente pergunta sobre "${question}"!\n\n${lessonHint}\n\n💡 Dica: você está no **Modo Estudo Guiado Offline**. Para conversar livremente comigo em tempo real sobre qualquer caso da sua empresa ou código, adicione sua chave da **Gemini API** na aba *Certificado & Configurações* (ou clique em "Copiar System Prompt" acima para me usar diretamente no Gemini/ChatGPT).`,
     mode: 'offline',
   };
+}
+
+interface GenerateExpansionParams {
+  professor: Professor;
+  course: Course;
+  lesson: Lesson;
+  mode: LessonExpansionMode;
+  apiKey?: string;
+}
+
+export async function generateLessonExpansion({
+  professor,
+  course,
+  lesson,
+  mode,
+  apiKey,
+}: GenerateExpansionParams): Promise<{ ok: boolean; content: string }> {
+  const trimmedKey = apiKey?.trim();
+  if (!trimmedKey) {
+    return {
+      ok: false,
+      content:
+        'Para gerar aulas aprofundadas, explicações do zero e exercícios guiados sob demanda, configure sua chave da Gemini API em **Certificado & Config**.',
+    };
+  }
+
+  const modeInstructions: Record<LessonExpansionMode, string> = {
+    masterclass: `Crie uma AULA MASTERCLASS COMPLETA DE MBA (nível pós-graduação ICMC-USP, leitura aprofundada de ~20-30 min) sobre esta aula.
+Estruture exatamente com estas seções usando títulos com "## ":
+## 1. Contexto e Por Que Isso Importa no Mercado
+## 2. Explicação Aprofundada Passo a Passo
+## 3. Anatomia Técnica e Exemplo Comentado Linha a Linha
+## 4. Erros e Armadilhas Mais Comuns na Prática
+## 5. Aplicação Executiva e Síntese Final
+
+Use linguagem clara, envolvente, analogias ricas, listas com "- " e blocos de código bem comentados quando fizer sentido.`,
+
+    iniciante: `Crie um GUIA "EXPLICADO DO ZERO" (Modo Didático para Iniciantes) sobre esta aula.
+Imagine que o aluno nunca estudou esse tema técnico antes e quer entender tudo sem jargão intimidador.
+Estruture exatamente com estas seções usando títulos com "## ":
+## 1. A Ideia Central em 1 Analogia do Dia a Dia
+## 2. Glossário Descomplicado dos Termos desta Aula
+## 3. Passo a Passo Sem Medo (do Simples ao Prático)
+## 4. Como Explicar Isso em Uma Reunião de Negócios
+
+Traduza cada sigla ou termo técnico mencionado na aula de forma cristalina e acolhedora.`,
+
+    exercicio: `Crie um EXERCÍCIO PRÁTICO GUIADO completo sobre esta aula para o aluno treinar na prática.
+Estruture exatamente com estas seções usando títulos com "## ":
+## 1. Cenário Real de Negócio / Dados
+## 2. Seu Desafio (O que você deve construir ou decidir)
+## 3. Dicas Progressivas (se travar)
+## 4. Critérios de Autoavaliação
+## 5. Gabarito Comentado pelo Professor
+
+Inclua um desafio realista, concreto e diretamente aplicável ao tema da aula.`,
+  };
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
+        trimmedKey
+      )}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [
+              {
+                text: `${professor.systemPrompt}\n\nVocê está preparando material didático completo em português do Brasil para a cadeira "${course.title}" (${course.code}), especificamente para a Aula ${lesson.number}: "${lesson.title}".`,
+              },
+            ],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `Resumo base da aula: ${lesson.summary}
+Conteúdo base: ${lesson.content.join('\n')}
+Pontos-chave: ${lesson.keyTakeaways.join(' | ')}
+Exemplo base (${lesson.practicalExample.title}):\n${lesson.practicalExample.code}
+
+Tarefa solicitada pelo aluno:
+${modeInstructions[mode]}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.45,
+            maxOutputTokens: 2800,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => null);
+      const apiMsg = errBody?.error?.message;
+      return {
+        ok: false,
+        content: `Não foi possível gerar o conteúdo agora (HTTP ${response.status}${
+          apiMsg ? `: ${apiMsg}` : ''
+        }). Tente novamente em instantes.`,
+      };
+    }
+
+    const data = await response.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      return { ok: false, content: 'A API retornou uma resposta vazia. Tente novamente.' };
+    }
+    return { ok: true, content: text };
+  } catch {
+    return {
+      ok: false,
+      content: 'Falha de conexão com a Gemini API. Verifique sua internet e tente novamente.',
+    };
+  }
 }

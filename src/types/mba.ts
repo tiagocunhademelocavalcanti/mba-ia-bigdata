@@ -103,10 +103,13 @@ export interface AppSettings {
   dailyMinutesGoal: number;
 }
 
+export type LessonExpansionMode = 'masterclass' | 'iniciante' | 'exercicio';
+
 export interface StudentProgress {
   completedLessons: Record<string, boolean>; // key: `${courseId}:${lessonId}`
   quizResults: Record<string, QuizResult>; // key: courseId
   notes: Record<string, string>; // key: courseId
+  expandedLessons?: Record<string, string>; // key: `${courseId}:${lessonId}:${mode}`
   tccChecklist: Record<string, boolean>;
   tccTopic: string;
   selectedElectives: string[];

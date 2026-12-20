@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { COURSES, TOTAL_LESSONS, TOTAL_PROGRAM_HOURS } from '../data/courses';
-import { AppSettings, Course, QuizResult, StudentProgress } from '../types/mba';
+import { AppSettings, Course, LessonExpansionMode, QuizResult, StudentProgress } from '../types/mba';
 
 const SETTINGS_KEY = 'mba_tiag_settings_v1';
 const PROGRESS_KEY = 'mba_tiag_progress_v1';
@@ -17,6 +17,7 @@ const DEFAULT_PROGRESS: StudentProgress = {
   completedLessons: {},
   quizResults: {},
   notes: {},
+  expandedLessons: {},
   tccChecklist: {},
   tccTopic: '',
   selectedElectives: [
@@ -46,6 +47,17 @@ interface MbaContextValue {
   };
   saveQuizResult: (courseId: string, score: number, total: number) => QuizResult;
   saveNote: (courseId: string, text: string) => void;
+  saveLessonExpansion: (
+    courseId: string,
+    lessonId: string,
+    mode: LessonExpansionMode,
+    content: string
+  ) => void;
+  getLessonExpansion: (
+    courseId: string,
+    lessonId: string,
+    mode: LessonExpansionMode
+  ) => string | undefined;
   toggleTccItem: (itemId: string) => void;
   setTccTopic: (topic: string) => void;
   toggleElective: (courseId: string) => void;
@@ -169,6 +181,28 @@ export const MbaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const saveLessonExpansion = (
+    courseId: string,
+    lessonId: string,
+    mode: LessonExpansionMode,
+    content: string
+  ) => {
+    const key = `${courseId}:${lessonId}:${mode}`;
+    setProgress((prev) => ({
+      ...prev,
+      expandedLessons: {
+        ...(prev.expandedLessons ?? {}),
+        [key]: content,
+      },
+    }));
+  };
+
+  const getLessonExpansion = (
+    courseId: string,
+    lessonId: string,
+    mode: LessonExpansionMode
+  ) => progress.expandedLessons?.[`${courseId}:${lessonId}:${mode}`];
+
   const toggleTccItem = (itemId: string) => {
     setProgress((prev) => ({
       ...prev,
@@ -274,6 +308,8 @@ export const MbaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getCourseCompletion,
         saveQuizResult,
         saveNote,
+        saveLessonExpansion,
+        getLessonExpansion,
         toggleTccItem,
         setTccTopic,
         toggleElective,
